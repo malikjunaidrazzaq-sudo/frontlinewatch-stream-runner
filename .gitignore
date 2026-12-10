@@ -1,0 +1,83 @@
+# Secrets & credentials — never commit
+.env
+.env.*
+!.env.example
+credentials.json
+client_secret.json
+token.json
+*service_account*.json
+*service-account*.json
+New Text Document.txt
+temp_cred_b64.txt
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+env/
+venv/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+coverage.xml
+htmlcov/
+
+# Node / Remotion
+node_modules/
+remotion/node_modules/
+remotion/build/
+remotion/out/
+remotion/public/segments/
+remotion/public/audio/
+remotion/public/music/bg_*.mp3
+remotion/public/props.json
+*.log
+npm-debug.log*
+
+# Outputs, temp & runtime caches
+output/
+outputs/
+temp/
+tmp/
+broll_vault/
+screenshots/
+thumbnails/
+images/
+assets/people/cache/
+assets/backgrounds/_story/
+data/job_workspaces/
+data/cache/
+data/tts_cache/
+data/sting_cache/
+data/tmp_stories/
+data/queue/
+data/phase2/visual_preferences.jsonl
+data/seen_headlines.txt
+data/projects_cache/
+data/*.sqlite*
+SYSTEM_POSTMORTEM_PACKAGE/
+
+# Large media & binary archives (keep repo <25MB per file)
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.webm
+*.wav
+*.zip
+*.tar.gz
+
+# IDE & OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
