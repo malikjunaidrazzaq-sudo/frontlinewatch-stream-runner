@@ -1,0 +1,91 @@
+name: FrontlineWatch 24/7 Live News Stream
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel_handle:
+        description: "YouTube channel handle (without @)"
+        required: false
+        default: "FRONTLINEWATCHOFFICIAL"
+        type: string
+      video_count:
+        description: "Number of latest videos to loop (10-15)"
+        required: false
+        default: "12"
+        type: string
+      stream_mode:
+        description: "peak_16h (06:00-22:00 UTC, low GitHub flag risk) or continuous_24h"
+        required: false
+        default: "peak_16h"
+        type: choice
+        options:
+          - peak_16h
+          - continuous_24h
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: frontlinewatch-live-stream
+  cancel-in-progress: true
+
+jobs:
+  live-stream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Deno (for yt-dlp EJS challenge solver)
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Install FFmpeg, yt-dlp[default], and Drive Vault / Slate dependencies
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! dpkg -s fonts-dejavu-core >/dev/null 2>&1; then
+            sudo apt-get update -o Acquire::Retries=3
+            sudo apt-get install -y --no-install-recommends --no-upgrade -o Acquire::Retries=3 ffmpeg fonts-dejavu-core
+          fi
+          python -m pip install --upgrade pip "yt-dlp[default]" pillow google-api-python-client google-auth
+
+      - name: Stream latest videos 24/7 (Drive Vault -> yt-dlp -> Standby Slate, stops gracefully at 5h 45m)
+        env:
+          PYTHONUNBUFFERED: "1"
+          YOUTUBE_STREAM_KEY: ${{ secrets.YOUTUBE_STREAM_KEY }}
+          YOUTUBE_CHANNEL_HANDLE: ${{ inputs.channel_handle || 'FRONTLINEWATCHOFFICIAL' }}
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+          DRIVE_TOKEN_B64: ${{ secrets.DRIVE_TOKEN_B64 }}
+          YOUTUBE_TOKEN_B64: ${{ secrets.YOUTUBE_TOKEN_B64 }}
+          YOUTUBE_CLIENT_SECRET_B64: ${{ secrets.YOUTUBE_CLIENT_SECRET_B64 }}
+          GOOGLE_DRIVE_SERVICE_ACCOUNT_B64: ${{ secrets.GOOGLE_DRIVE_SERVICE_ACCOUNT_B64 }}
+          GOOGLE_DRIVE_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_FOLDER_ID }}
+        run: |
+          python scripts/live_loop.py \
+            --channel "${{ inputs.channel_handle || 'FRONTLINEWATCHOFFICIAL' }}" \
+            --count "${{ inputs.video_count || '12' }}" \
+            --max-seconds 20700
+
+      - name: Re-dispatch next stream cycle (respecting peak_16h anti-flag rest window)
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+          STREAM_MODE: ${{ inputs.stream_mode || 'peak_16h' }}
+        run: |
+          UTC_HOUR=$(date -u +%H)
+          if [ "$STREAM_MODE" = "peak_16h" ] && { [ "$UTC_HOUR" -ge 22 ] || [ "$UTC_HOUR" -lt 6 ]; }; then
+            echo "Off-peak rest window (${UTC_HOUR}:00 UTC) — skipping re-dispatch to avoid 24/7 GitHub Actions flag."
+            exit 0
+          fi
+          gh workflow run live_stream.yml --ref main \
+            -f channel_handle="${{ inputs.channel_handle || 'FRONTLINEWATCHOFFICIAL' }}" \
+            -f video_count="${{ inputs.video_count || '12' }}" \
+            -f stream_mode="$STREAM_MODE" || true
