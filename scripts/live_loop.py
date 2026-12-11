@@ -519,33 +519,67 @@ def main(argv: list[str] | None = None) -> int:
         cmd = build_standby_slate_cmd(rtmp_url, slate_image=slate_png, slate_text=SLATE_TITLE)
 
     started = time.monotonic()
-    proc = subprocess.Popen(cmd)
+    stop_requested = False
+    active_proc: subprocess.Popen | None = None
 
     def _stop_handler(signum, _frame):
+        nonlocal stop_requested
+        stop_requested = True
         print(f"[livestream] Received signal {signum} — stopping FFmpeg cleanly.")
-        if proc.poll() is None:
-            proc.terminate()
+        if active_proc is not None and active_proc.poll() is None:
+            active_proc.terminate()
 
     signal.signal(signal.SIGTERM, _stop_handler)
     signal.signal(signal.SIGINT, _stop_handler)
 
+    consecutive_fast_fails = 0
     try:
-        while proc.poll() is None:
-            if time.monotonic() - started >= args.max_seconds:
-                print("[livestream] Reached 5h 45m graceful limit — terminating FFmpeg cleanly.")
-                proc.terminate()
-                try:
-                    proc.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
+        while not stop_requested:
+            remaining = args.max_seconds - (time.monotonic() - started)
+            if remaining <= 10:
+                print("[livestream] Reached graceful cycle limit — exiting cleanly.")
                 return 0
+
+            attempt_start = time.monotonic()
+            active_proc = subprocess.Popen(cmd)
+            while active_proc.poll() is None:
+                if stop_requested or (time.monotonic() - started >= args.max_seconds):
+                    print("[livestream] Reached 5h 45m graceful limit — terminating FFmpeg cleanly.")
+                    active_proc.terminate()
+                    try:
+                        active_proc.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        active_proc.kill()
+                    return 0
+                time.sleep(5)
+
+            rc = int(active_proc.returncode or 0)
+            if stop_requested or (time.monotonic() - started >= args.max_seconds):
+                return 0
+
+            attempt_dur = time.monotonic() - attempt_start
+            if attempt_dur < 30.0:
+                consecutive_fast_fails += 1
+            else:
+                consecutive_fast_fails = 0
+
+            if consecutive_fast_fails >= 5:
+                print(
+                    f"[livestream] FFmpeg failed {consecutive_fast_fails} times in a row "
+                    f"(<30s each, last exit code {rc}) — aborting.",
+                    file=sys.stderr,
+                )
+                return rc or 1
+
+            print(
+                f"[livestream] FFmpeg exited with code {rc} after {attempt_dur:.0f}s — "
+                "reconnecting RTMP stream in 5s…"
+            )
             time.sleep(5)
-        rc = proc.returncode or 0
-        print(f"[livestream] FFmpeg exited with code {rc}.")
-        return int(rc)
+        return 0
     finally:
-        if proc.poll() is None:
-            proc.terminate()
+        if active_proc is not None and active_proc.poll() is None:
+            active_proc.terminate()
 
 
 if __name__ == "__main__":
